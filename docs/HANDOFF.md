@@ -1,15 +1,20 @@
 # HANDOFF — current state and continuation queue
 
-> UPDATE 2026-06-14: git repo initialized; committed in 8 stages (7 build +
-> 1 performance). Round-2 audit fixes applied (escape outward-motion guard,
-> u<1 LUT gate, radial-ray horizon clamp). A PERFORMANCE PASS landed (Opus
-> workflow `wf_dfe65553-74c`): per-tier fbmOct/diskMaxK knobs + new LOW preset,
+> UPDATE 2026-06-14: PROJECT COMPLETE. git repo committed in 10 stages.
+> Round-2 audit fixes applied (escape outward-motion guard, u<1 LUT gate,
+> radial-ray horizon clamp). PERFORMANCE PASS landed (Opus workflow
+> `wf_dfe65553-74c`): per-tier fbmOct/diskMaxK knobs + new LOW preset,
 > GPU-vendor detection (iGPU starts LOW + capped DPR), DPR cap via STATE.maxDPR,
-> hot-spot loop gated on uHotCount, and a GC-free render hot path (persistent
-> _frame object). Headless iGPU floor went from frozen (0.5 fps) to ~23 fps
-> mean / p99 88 ms; ULTRA stays bit-identical. Audio confirmed by the user.
-> A FINAL acceptance-review workflow (`wf_548f0219-9e2`, Opus) is running —
-> apply its confirmed findings, then this project is done.
+> hot-spot loop gated on uHotCount, GC-free render hot path. Headless iGPU floor
+> went from frozen (0.5 fps) to ~23 fps mean / p99 88 ms; ULTRA bit-identical.
+> Audio confirmed by the user. FINAL acceptance review (`wf_548f0219-9e2`, Opus)
+> completed: 4 confirmed findings all FIXED + verified (GPU heuristic narrowed
+> to not demote Arc/Apple-Silicon; `precision highp int` added to composite +
+> tesseract shaders for mobile correctness; context-restore wrapped in
+> try/catch; setQuality restores the DPR cap; per-tier star budget wired).
+> All scenes + interactions re-verified headlessly with zero console errors.
+> Only remaining items are human-only: confirm 60fps on a DISCRETE GPU (this
+> box is an Intel iGPU) — auto-degrade is verified to handle weak GPUs.
 
 ---
 
