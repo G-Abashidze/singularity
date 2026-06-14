@@ -26,6 +26,26 @@
   const isTouch = matchMedia('(pointer: coarse)').matches;
   if (isTouch && !STATE.debug.quality) STATE.quality = 'MEDIUM';
 
+  /* Pick a starting tier + DPR cap from the GPU string (initial values only —
+   * the panel and auto-scaler can still move from here; a ?q= override wins).
+   * Integrated/software GPUs would otherwise spend seconds as a slideshow
+   * before the auto-degrade ladder converges. */
+  function detectGPUTier() {
+    let name = '';
+    try {
+      const gl = renderer.gl;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+    } catch (e) { /* blocked by privacy settings — keep defaults */ }
+    const s = name.toLowerCase();
+    const weak = /intel|swiftshader|llvmpipe|software|microsoft basic|adreno|mali|powervr|apple/.test(s);
+    if (weak && !STATE.debug.quality && !isTouch) {
+      STATE.quality = 'LOW';
+      STATE.renderScale = 0.75;
+      STATE.maxDPR = 1.25;
+    }
+  }
+
   /* ---------------------------------------------------------------- boot */
   async function boot() {
     await hud.bootPrint('SINGULARITY OS v2.6 — relativistic optics suite');
@@ -34,6 +54,8 @@
     let t = await hud.bootTask('Acquiring WebGL2 context ');
     try {
       renderer.initGL();
+      detectGPUTier();
+      hud.syncQualitySelect();
       t.done();
     } catch (err) {
       t.fail(err.message);
@@ -113,7 +135,10 @@
 
   /* ------------------------------------------------------------- sizing */
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // The raymarch fragment cost scales with backing-store pixels; on a HiDPI
+    // panel dpr=2 quadruples it before renderScale. STATE.maxDPR is lowered on
+    // weak GPUs (detectGPUTier) so the base buffer starts small.
+    const dpr = Math.min(window.devicePixelRatio || 1, STATE.maxDPR);
     renderer.setCanvasSize(
       Math.round(canvas.clientWidth * dpr),
       Math.round(canvas.clientHeight * dpr));
@@ -241,52 +266,71 @@
   });
 
   /* ----------------------------------------------------- frame assembly */
+  // Persistent frame object + scratch typed arrays: buildFrame mutates these
+  // every frame instead of allocating, so the render hot path produces no
+  // garbage (steady-state GC was a source of stutter). The renderer copies all
+  // of these into GL synchronously within renderFrame, so reuse is safe.
+  const ORIGIN3 = [0, 0, 0];
+  const _frame = {
+    camPos: new Float32Array(3),
+    basis: new Float32Array(9),
+    shipBeta: new Float32Array(3),
+    wormPos: new Float32Array(CONST.WORM_POS),   // constant
+    bhScreen: new Float32Array(2),
+    morsePos: new Float32Array(3),
+    hotSpots: objects.hotSpotArray,
+    wormR: CONST.WORM_R,
+  };
+
   function buildFrame(scaleOverride) {
     const preset = QUALITY_PRESETS[STATE.quality];
-    const basis = camera.basisMatrix();
     const camR = V3.len(camera.pos);
-    const bh = camera.project([0, 0, 0], canvas.clientWidth || 1, canvas.clientHeight || 1);
+    const bh = camera.project(ORIGIN3, canvas.clientWidth || 1, canvas.clientHeight || 1);
     const shadowAng = PHYS.shadowAngle(camR);
-    const beta = STATE.mode === 'ship' ? camera.vel : [0, 0, 0];
+    const vel = camera.vel;
+    const ship = STATE.mode === 'ship';
     const tess = scenes.tesseractUniforms();
+    const f = _frame;
 
-    return {
-      scene: STATE.mode === 'tesseract' ? 'tesseract' : 'blackhole',
-      time: STATE.time,
-      camPos: new Float32Array(camera.pos),
-      basis,
-      tanHalfFov: camera.tanHalfFov(),
-      shipBeta: new Float32Array(beta),
-      spin: STATE.spin,
-      diskInner: STATE.diskInner,
-      diskOuter: CONST.DISK_OUTER,
-      diskBrightness: STATE.diskBrightness * (1 + objects.flash),
-      diskTemp: STATE.diskTemp,
-      diskDensity: STATE.diskDensity,
-      beamExp: STATE.beamingExp,
-      maxSteps: preset.steps,
-      useLUT: STATE.useLUT && preset.lut,
-      universe: STATE.universe,
-      wormPos: new Float32Array(CONST.WORM_POS),
-      wormR: CONST.WORM_R,
-      hotSpots: objects.hotSpotArray,
-      renderScale: scaleOverride || STATE.renderScale,
-      bloomMips: preset.bloomMips,
-      bloomStrength: STATE.bloomStrength * 0.7,
-      grain: STATE.reducedMotion ? 0 : 0.028,
-      bhScreen: new Float32Array([bh.x, 1 - bh.y]),
-      // Disable the photon-ring CA when the hole is off/behind the camera or
-      // the shadow wraps past a hemisphere edge (tan blows up near θ = π/2).
-      ringRadius: (bh.visible && shadowAng < 1.25)
-        ? Math.tan(shadowAng) / (2 * camera.tanHalfFov()) : 0,
-      caStrength: bh.visible ? 0.0016 : 0,
-      transit: STATE.transit,
-      fade: STATE.fade,
-      morse: tess.morse,
-      morsePos: new Float32Array(tess.morsePos),
-      farParticleOffset: 0, farParticleCount: 0,
-      nearParticleOffset: 0, nearParticleCount: 0,
-    };
+    camera.basisMatrix(f.basis);
+    f.camPos[0] = camera.pos[0]; f.camPos[1] = camera.pos[1]; f.camPos[2] = camera.pos[2];
+    f.shipBeta[0] = ship ? vel[0] : 0; f.shipBeta[1] = ship ? vel[1] : 0; f.shipBeta[2] = ship ? vel[2] : 0;
+    f.bhScreen[0] = bh.x; f.bhScreen[1] = 1 - bh.y;
+    f.morsePos[0] = tess.morsePos[0]; f.morsePos[1] = tess.morsePos[1]; f.morsePos[2] = tess.morsePos[2];
+
+    f.scene = STATE.mode === 'tesseract' ? 'tesseract' : 'blackhole';
+    f.time = STATE.time;
+    f.tanHalfFov = camera.tanHalfFov();
+    f.spin = STATE.spin;
+    f.diskInner = STATE.diskInner;
+    f.diskOuter = CONST.DISK_OUTER;
+    f.diskBrightness = STATE.diskBrightness * (1 + objects.flash);
+    f.diskTemp = STATE.diskTemp;
+    f.diskDensity = STATE.diskDensity;
+    f.beamExp = STATE.beamingExp;
+    f.maxSteps = preset.steps;
+    f.fbmOct = preset.fbmOct;
+    f.diskMaxK = preset.diskMaxK;
+    // 8 (scan all slots, bit-identical) when any spot is active, else 0 so the
+    // shader skips the hot-spot loop + atan entirely — the common case.
+    f.hotCount = objects.anyHotActive() ? 8 : 0;
+    f.useLUT = STATE.useLUT && preset.lut;
+    f.universe = STATE.universe;
+    f.renderScale = scaleOverride || STATE.renderScale;
+    f.bloomMips = preset.bloomMips;
+    f.bloomStrength = STATE.bloomStrength * 0.7;
+    f.grain = STATE.reducedMotion ? 0 : 0.028;
+    // Disable the photon-ring CA when the hole is off/behind the camera or the
+    // shadow wraps past a hemisphere edge (tan blows up near θ = π/2).
+    f.ringRadius = (bh.visible && shadowAng < 1.25)
+      ? Math.tan(shadowAng) / (2 * camera.tanHalfFov()) : 0;
+    f.caStrength = bh.visible ? 0.0016 : 0;
+    f.transit = STATE.transit;
+    f.fade = STATE.fade;
+    f.morse = tess.morse;
+    f.farParticleOffset = 0; f.farParticleCount = 0;
+    f.nearParticleOffset = 0; f.nearParticleCount = 0;
+    return f;
   }
 
   /* ------------------------------------------------------------ the loop */
@@ -366,14 +410,18 @@
         STATE.renderScale = Math.min(STATE.renderScale + 0.04, 1);
         slowStreak = 0;
       }
-      // Persistently slow at minimum scale → drop a quality tier.
+      // Persistently slow at minimum scale → drop a quality tier (down to LOW).
       if (slowStreak >= 4) {
         slowStreak = 0;
-        if (STATE.quality === 'ULTRA') STATE.quality = 'HIGH';
-        else if (STATE.quality === 'HIGH') STATE.quality = 'MEDIUM';
-        STATE.renderScale = 0.75;
-        hud.syncQualitySelect();
-        hud.log(`Render load high — dropping to ${STATE.quality}.`);
+        const i = QUALITY_ORDER.indexOf(STATE.quality);
+        if (i > 0) {
+          STATE.quality = QUALITY_ORDER[i - 1];
+          STATE.renderScale = 0.75;
+          if (STATE.quality === 'LOW') STATE.maxDPR = Math.min(STATE.maxDPR, 1.25);
+          resize();                       // re-apply the (possibly lower) DPR cap
+          hud.syncQualitySelect();
+          hud.log(`Render load high — dropping to ${STATE.quality}.`);
+        }
       }
     }
   }

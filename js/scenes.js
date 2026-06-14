@@ -145,11 +145,11 @@ class SceneDirector {
     }
   }
 
-  /* Morse drive for the renderer + a console echo of each word cycle. */
+  /* Morse drive for the renderer. Returns a stable object (no per-frame
+   * allocation — the render loop calls this every frame). */
   tesseractUniforms() {
-    return {
-      morse: STATE.mode === 'tesseract' ? this.morseIntensity(this.tessTimer) : 0,
-      morsePos: [2.5, 1.5, -6.0],
-    };
+    const u = this._tessU || (this._tessU = { morse: 0, morsePos: [2.5, 1.5, -6.0] });
+    u.morse = STATE.mode === 'tesseract' ? this.morseIntensity(this.tessTimer) : 0;
+    return u;
   }
 }

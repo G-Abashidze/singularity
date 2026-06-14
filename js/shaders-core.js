@@ -64,9 +64,11 @@ float vnoise(vec3 x) {
   return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
              mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
 }
+uniform int uFbmOct;          // fBm octave budget (tier knob; 4 = ULTRA/HIGH)
 float fbm(vec3 p) {
   float a = 0.5, s = 0.0;
   for (int i = 0; i < 4; i++) {
+    if (i >= uFbmOct) break;  // lower tiers pay fewer octaves
     s += a * vnoise(p);
     p = p * 2.13 + vec3(17.7, 9.2, 31.1);
     a *= 0.5;
@@ -188,6 +190,7 @@ uniform float uDiskTemp;
 uniform float uDiskDensity;
 uniform float uBeamExp;       // Doppler beaming exponent (3..4)
 uniform int   uMaxSteps;
+uniform int   uDiskMaxK;      // disk sub-sample cap (tier knob; 64 = ULTRA)
 uniform int   uUseLUT;
 uniform sampler2D uLUT;       // b → (α, r_p), baked in physics.js
 uniform vec2  uLUTRange;      // (bMin, bMax)
@@ -197,6 +200,7 @@ uniform float uDiskTintShift; // disk tint swap in universe B
 uniform vec3  uWormPos;
 uniform float uWormR;
 uniform vec4  uHotSpots[8];   // (r, φ, age, strength) — infall flare spots
+uniform int   uHotCount;      // 0 = no active spots (skip the loop + atan)
 
 __COMMON__
 __SKY__
@@ -237,16 +241,22 @@ float diskDensity(vec3 p, float r) {
   float fil = pow(clamp(n1 * 1.35 + n2 * 0.5 - 0.35, 0.0, 1.4), 1.5);
   fil = fil * 0.85 + 0.15;                  // density floor — no black gaps
 
-  // Infall hot spots (fed by shredded objects), advected on the CPU.
-  float phi = atan(p.z, p.x);
+  // Infall hot spots (fed by shredded objects), advected on the CPU. The
+  // common case is zero active spots — skip the whole block, including the
+  // costly atan, when uHotCount == 0. (uHotCount is 8 when any spot is active,
+  // so the result is bit-identical to scanning all slots.)
   float hot = 0.0;
-  for (int i = 0; i < 8; i++) {
-    float s = uHotSpots[i].w;
-    if (s <= 0.001) continue;
-    float dphi = mod(phi - uHotSpots[i].y + PI, TAU) - PI;
-    float dr = r - uHotSpots[i].x;
-    float d2 = dr * dr + (r * dphi) * (r * dphi) * 0.6;
-    hot += s * exp(-d2 * 2.2);
+  if (uHotCount > 0) {
+    float phi = atan(p.z, p.x);
+    for (int i = 0; i < 8; i++) {
+      if (i >= uHotCount) break;
+      float s = uHotSpots[i].w;
+      if (s <= 0.001) continue;
+      float dphi = mod(phi - uHotSpots[i].y + PI, TAU) - PI;
+      float dr = r - uHotSpots[i].x;
+      float d2 = dr * dr + (r * dphi) * (r * dphi) * 0.6;
+      hot += s * exp(-d2 * 2.2);
+    }
   }
   return win * radial * vert * (fil + hot * 1.5) * (1.0 + hot);
 }
@@ -299,7 +309,10 @@ void diskSegment(vec3 a, vec3 b, inout vec3 acc, inout float T) {
   float len = length(seg);
   if (len < 1e-5) return;
   vec3 dphoton = -seg / len;            // photon travel direction (to camera)
-  int K = int(clamp(len / 0.06, 3.0, 64.0));
+  // Runtime sub-sample count; the static loop bound below stays 64 (GLSL needs
+  // a compile-time constant). ds = len/K keeps the optical depth consistent at
+  // any K, so total emission is preserved — only granularity changes.
+  int K = int(clamp(len / 0.06, 3.0, float(uDiskMaxK)));
   float ds = len / float(K);
 
   for (int k = 0; k < 64; k++) {

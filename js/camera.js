@@ -195,14 +195,15 @@ class CameraRig {
     return { right, up, back, fwd: V3.scale(back, -1) };
   }
 
-  /* Column-major 3×3 for the shaders: columns = right, up, back. */
-  basisMatrix() {
+  /* Column-major 3×3 for the shaders: columns = right, up, back. Fills `out`
+   * (a Float32Array(9)) when provided to avoid per-frame allocation. */
+  basisMatrix(out) {
     const b = this.basisVectors();
-    return new Float32Array([
-      b.right[0], b.right[1], b.right[2],
-      b.up[0], b.up[1], b.up[2],
-      b.back[0], b.back[1], b.back[2],
-    ]);
+    const m = out || new Float32Array(9);
+    m[0] = b.right[0]; m[1] = b.right[1]; m[2] = b.right[2];
+    m[3] = b.up[0];    m[4] = b.up[1];    m[5] = b.up[2];
+    m[6] = b.back[0];  m[7] = b.back[1];  m[8] = b.back[2];
+    return m;
   }
 
   tanHalfFov() {

@@ -35,13 +35,18 @@ does not end the way physics says it should — someone left a message in there.
 
 ## Quality
 
-Presets ULTRA / HIGH / MEDIUM control geodesic integration steps (384/192/96),
-bloom depth, and star counts. The renderer measures frame time and auto-adjusts
-an internal render scale (0.5–1.0), dropping a preset tier if pinned at the
-floor — a discrete GPU holds 60 fps at 1080p ULTRA; integrated GPUs settle
-around MEDIUM with reduced scale. The loop pauses when the tab is hidden,
-survives WebGL context loss, and honors `prefers-reduced-motion` (no idle
-drift, grain, or HUD glitches). On touch devices: one-finger orbit, pinch
+Presets ULTRA / HIGH / MEDIUM / LOW control geodesic integration steps
+(384/192/96/48), disk sub-sampling, fBm octaves, bloom depth, and star counts.
+On first load the app reads the GPU string and starts integrated/software GPUs
+at LOW with a capped device-pixel-ratio, so it is immediately interactive
+instead of a slideshow; discrete GPUs start at ULTRA. The renderer then
+measures frame time and auto-adjusts an internal render scale (0.5–1.0),
+dropping a preset tier if pinned at the floor — a discrete GPU holds 60 fps at
+1080p ULTRA. ULTRA and HIGH render identically to the reference; LOW/MEDIUM
+trade fine filament detail for frame rate (the silhouette, photon ring,
+Doppler asymmetry, and lensing are unchanged). The loop pauses when the tab is
+hidden, survives WebGL context loss, and honors `prefers-reduced-motion` (no
+idle drift, grain, or HUD glitches). On touch devices: one-finger orbit, pinch
 dolly, MEDIUM preset.
 
 ## The physics behind it

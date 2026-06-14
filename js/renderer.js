@@ -297,6 +297,9 @@ class Renderer {
     gl.uniform1f(this.u(p, 'uDiskDensity'), f.diskDensity);
     gl.uniform1f(this.u(p, 'uBeamExp'), f.beamExp);
     gl.uniform1i(this.u(p, 'uMaxSteps'), f.maxSteps);
+    gl.uniform1i(this.u(p, 'uFbmOct'), f.fbmOct);
+    gl.uniform1i(this.u(p, 'uDiskMaxK'), f.diskMaxK);
+    gl.uniform1i(this.u(p, 'uHotCount'), f.hotCount);
     gl.uniform1i(this.u(p, 'uUseLUT'), f.useLUT ? 1 : 0);
     gl.uniform2f(this.u(p, 'uLUTRange'), CONST.LUT_B_MIN, CONST.LUT_B_MAX);
     gl.uniform1f(this.u(p, 'uUniverse'), f.universe);

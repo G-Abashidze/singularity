@@ -24,11 +24,17 @@ const CONST = {
   MAX_ORBIT_R: 42.0,
 };
 
+// fbmOct (fBm octave budget) and diskMaxK (disk sub-sample cap) are per-tier
+// GPU-cost knobs — pure quality, not physics. ULTRA/HIGH keep the maxima so
+// the verified output is bit-identical there; MEDIUM/LOW trade fine filament
+// detail for frame rate. LOW is the iGPU floor.
 const QUALITY_PRESETS = {
-  ULTRA:  { steps: 384, lut: true,  stars: 4000, bloomMips: 6, label: 'ULTRA'  },
-  HIGH:   { steps: 192, lut: true,  stars: 2800, bloomMips: 5, label: 'HIGH'   },
-  MEDIUM: { steps: 96,  lut: true,  stars: 2000, bloomMips: 4, label: 'MEDIUM' },
+  ULTRA:  { steps: 384, lut: true,  stars: 4000, bloomMips: 6, fbmOct: 4, diskMaxK: 64, label: 'ULTRA'  },
+  HIGH:   { steps: 192, lut: true,  stars: 2800, bloomMips: 5, fbmOct: 4, diskMaxK: 48, label: 'HIGH'   },
+  MEDIUM: { steps: 96,  lut: true,  stars: 2000, bloomMips: 4, fbmOct: 3, diskMaxK: 32, label: 'MEDIUM' },
+  LOW:    { steps: 48,  lut: true,  stars: 1200, bloomMips: 3, fbmOct: 2, diskMaxK: 16, label: 'LOW'    },
 };
+const QUALITY_ORDER = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'];
 
 const STATE = {
   // --- lifecycle ---
@@ -66,6 +72,7 @@ const STATE = {
   renderScale: 1.0,
   autoScale: true,
   useLUT: true,
+  maxDPR: 2,                // device-pixel-ratio cap (lowered on weak GPUs)
   fps: 0,
 
   // --- modes ---

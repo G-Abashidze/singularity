@@ -89,6 +89,13 @@ class ObjectSystem {
     }
   }
 
+  /* True when any hot spot is live — lets the shader skip its hot-spot
+   * loop + atan entirely in the common (idle disk) case. */
+  anyHotActive() {
+    for (const h of this.hotSpots) if (h.strength > 0.001) return true;
+    return false;
+  }
+
   feedDisk(p) {
     // Deposit the particle's energy as a co-rotating hot spot in the disk.
     // Plunges inside the ISCO flare at the disk's inner edge (the matter
