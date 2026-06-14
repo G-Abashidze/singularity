@@ -215,6 +215,7 @@ void main() {
 /* --- Final composite ------------------------------------------------------ */
 SHADERS.compositeFS = `#version 300 es
 precision highp float;
+precision highp int;          // hash21 does 32-bit uint math (mediump int = 16-bit)
 in vec2 vUV;
 out vec4 o;
 uniform sampler2D uScene;
@@ -291,6 +292,7 @@ void main() {
 /* --- Tesseract: raymarched infinite glowing lattice ----------------------- */
 SHADERS.tesseractFS = `#version 300 es
 precision highp float;
+precision highp int;          // shared hash13/hash43 do 32-bit uint math
 in vec2 vUV;
 out vec4 o;
 uniform vec2  uRes;

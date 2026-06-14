@@ -23,13 +23,24 @@
   let slowStreak = 0;
   let running = false;
 
+  // The DPR cap we restore to when the user manually raises quality (so a
+  // transient auto-drop to LOW doesn't pin resolution forever). Lowered for
+  // touch / detected-weak GPUs below.
+  let baseMaxDPR = 2;
+
   const isTouch = matchMedia('(pointer: coarse)').matches;
-  if (isTouch && !STATE.debug.quality) STATE.quality = 'MEDIUM';
+  if (isTouch && !STATE.debug.quality) {
+    STATE.quality = 'MEDIUM';            // spec: mobile fallback is MEDIUM
+    baseMaxDPR = 1.5;                     // but cap DPR so high-DPR phones cope
+    STATE.maxDPR = 1.5;
+  }
 
   /* Pick a starting tier + DPR cap from the GPU string (initial values only —
    * the panel and auto-scaler can still move from here; a ?q= override wins).
    * Integrated/software GPUs would otherwise spend seconds as a slideshow
-   * before the auto-degrade ladder converges. */
+   * before the auto-degrade ladder converges. The match is deliberately
+   * narrow: integrated Intel (HD/UHD/Iris) and software/old-mobile backends,
+   * but NOT Intel Arc or Apple M-series, which are fully capable. */
   function detectGPUTier() {
     let name = '';
     try {
@@ -38,12 +49,22 @@
       if (ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
     } catch (e) { /* blocked by privacy settings — keep defaults */ }
     const s = name.toLowerCase();
-    const weak = /intel|swiftshader|llvmpipe|software|microsoft basic|adreno|mali|powervr|apple/.test(s);
+    const weak = /swiftshader|llvmpipe|software|microsoft basic|adreno|mali|powervr/.test(s) ||
+                 (/intel/.test(s) && /(hd|uhd|iris)/.test(s) && !/arc/.test(s));
     if (weak && !STATE.debug.quality && !isTouch) {
       STATE.quality = 'LOW';
       STATE.renderScale = 0.75;
       STATE.maxDPR = 1.25;
+      baseMaxDPR = 1.25;
     }
+  }
+
+  /* Star impostor count honoring the active tier's budget (LOW draws fewer). */
+  function tierStars() {
+    return Math.min(STATE.starCount, QUALITY_PRESETS[STATE.quality].stars);
+  }
+  function rebuildStars() {
+    if (renderer.gl) renderer.buildStars(tierStars(), 1337);
   }
 
   /* ---------------------------------------------------------------- boot */
@@ -83,7 +104,7 @@
     t.done();
 
     t = await hud.bootTask('Seeding dynamic star field ');
-    renderer.buildStars(STATE.starCount, 1337);
+    rebuildStars();
     t.done();
 
     t = await hud.bootTask('Calibrating event-horizon optics ');
@@ -257,8 +278,16 @@
 
   hud.buildMarkers((key) => hud.openCard(key));
   hud.bindPanel({
-    setStarCount: (n) => { STATE.starCount = n; if (renderer.gl) renderer.buildStars(n, 1337); },
-    setQuality: (q) => { STATE.quality = q; slowStreak = 0; },
+    setStarCount: (n) => { STATE.starCount = n; rebuildStars(); },
+    setQuality: (q) => {
+      STATE.quality = q;
+      slowStreak = 0;
+      // A manual tier pick must undo a previous auto-drop's DPR clamp and
+      // re-evaluate the backing-store size, else resolution stays pinned.
+      if (q !== 'LOW') STATE.maxDPR = baseMaxDPR;
+      resize();
+      rebuildStars();              // apply the tier's star budget
+    },
     toggleThrow,
     toggleProbe,
     eject: () => scenes.eject(),
@@ -419,6 +448,7 @@
           STATE.renderScale = 0.75;
           if (STATE.quality === 'LOW') STATE.maxDPR = Math.min(STATE.maxDPR, 1.25);
           resize();                       // re-apply the (possibly lower) DPR cap
+          rebuildStars();                 // apply the lower tier's star budget
           hud.syncQualitySelect();
           hud.log(`Render load high — dropping to ${STATE.quality}.`);
         }
@@ -453,17 +483,26 @@
   canvas.addEventListener('webglcontextrestored', async () => {
     // Every GL object died with the context: rebuild VAOs/buffers (initGL),
     // then programs, LUT texture, star buffer; targets lazily via ensureTargets.
-    renderer.programs = {};
-    renderer.targets = {};
-    renderer.rw = renderer.rh = 0;
-    renderer.starVAO = null;
-    renderer.lutTex = null;
-    renderer.initGL();
-    await renderer.compileAll(() => {});
-    if (renderer.lut) renderer.uploadLUT(renderer.lut);
-    renderer.buildStars(STATE.starCount, 1337);
-    STATE.contextLost = false;
-    hud.log('GPU context restored.');
+    // A second loss (or a link failure) during recompile must NOT leave the
+    // app frozen with contextLost stuck true and an unhandled rejection.
+    try {
+      renderer.programs = {};
+      renderer.targets = {};
+      renderer.rw = renderer.rh = 0;
+      renderer.starVAO = null;
+      renderer.lutTex = null;
+      renderer.initGL();
+      await renderer.compileAll(() => {});
+      if (renderer.lut) renderer.uploadLUT(renderer.lut);
+      else STATE.useLUT = false;          // never sample a missing LUT texture
+      rebuildStars();
+      STATE.contextLost = false;
+      hud.log('GPU context restored.');
+    } catch (err) {
+      console.error(err);
+      window.__errors.push('context restore failed: ' + (err && err.message));
+      hud.log('GPU restore failed — reload required.');
+    }
   });
 
   /* --------------------------------------------------------------- go */
