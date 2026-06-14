@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>SINGULARITY — interactive black hole</title>
+<meta name="description" content="GPU-raymarched Schwarzschild black hole with true gravitational lensing, relativistic accretion disk, wormhole, and time-dilation lab. Pure front-end WebGL2.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<canvas id="view"></canvas>
+
+<!-- scanline / CRT texture -->
+<div id="scanlines"></div>
+
+<!-- throw-aim overlay -->
+<canvas id="aim"></canvas>
+
+<!-- ====================================================== HUD layer -->
+<div id="hud">
+  <div id="hud-title">SINGULARITY</div>
+
+  <div class="hud-corner tl">
+    <div class="hud-label">DISTANCE TO HORIZON</div>
+    <div class="hud-value" id="t-dist">—</div>
+    <div class="hud-label">SCHWARZSCHILD RADIUS</div>
+    <div class="hud-value" id="t-rs">—</div>
+    <div class="hud-label">TIME DILATION dτ/dt</div>
+    <div class="hud-value" id="t-dil">—</div>
+    <div class="hud-label">VELOCITY</div>
+    <div class="hud-value" id="t-vc">—</div>
+  </div>
+
+  <div class="hud-corner tr">
+    <div class="hud-label">ORBITAL VELOCITY AT r</div>
+    <div class="hud-value" id="t-vorb">—</div>
+    <div class="hud-label">ESCAPE VELOCITY AT r</div>
+    <div class="hud-value" id="t-vesc">—</div>
+    <div class="hud-label">FAR OBSERVER CLOCK</div>
+    <div class="hud-value" id="t-obs">—</div>
+    <div class="hud-label">MISSION CLOCK (PROPER)</div>
+    <div class="hud-value" id="t-mission">—</div>
+  </div>
+
+  <div class="hud-corner bl">
+    <div id="ai-log"></div>
+  </div>
+
+  <div class="hud-corner br">
+    <div class="hud-value" id="t-mode">ORBIT</div>
+    <div class="hud-value" id="t-fps">—</div>
+    <div class="hud-value" id="t-quality">—</div>
+    <div class="hud-label">F ship · T throw · G probe · H hud · M mute</div>
+  </div>
+
+  <div id="reticle"></div>
+
+  <!-- ship cockpit overlay -->
+  <div id="cockpit" class="hidden">
+    <div class="frame"></div>
+    <div id="velvec"><div class="arrow"></div></div>
+    <div id="ship-speed">v = 0.000 c</div>
+  </div>
+
+  <!-- physics info markers -->
+  <div id="markers"></div>
+
+  <div id="info-card" class="hidden">
+    <button id="card-close">✕</button>
+    <div id="card-title"></div>
+    <div id="card-body"></div>
+  </div>
+
+  <!-- time-dilation probe panel -->
+  <div id="probe-panel" class="hidden">
+    <div class="hud-label">OBSERVER τ</div>
+    <div class="hud-value clock" id="p-obs">—</div>
+    <div class="hud-label">PROBE τ</div>
+    <div class="hud-value clock" id="p-tau">—</div>
+    <div class="hud-label">RATIO dτ/dt</div>
+    <div class="hud-value" id="p-ratio">—</div>
+    <div class="hud-label">PROBE RADIUS</div>
+    <div class="hud-value" id="p-r">—</div>
+    <div class="ctl" style="margin-top:6px">
+      <label>HOLD RADIUS <span id="s-probe-r-v"></span></label>
+      <input type="range" id="s-probe-r" min="1.02" max="10" step="0.02" value="2.5">
+    </div>
+    <div id="p-regime" class="hud-label"></div>
+    <div id="p-note">A clock deeper in the well ticks slower than ours. As the
+      probe nears the horizon its beacon blinks slower, fades, and redshifts
+      to deep red — at r = r_s it would appear frozen forever.</div>
+  </div>
+
+  <button id="eject" class="hidden">[ EJECT ]</button>
+</div>
+
+<!-- ====================================================== parameter panel -->
+<div id="panel" class="collapsed">
+  <button id="panel-toggle">PARAMETERS</button>
+  <div id="panel-body">
+    <h2>BLACK HOLE</h2>
+    <div class="ctl">
+      <label>MASS <span id="s-mass-v"></span></label>
+      <input type="range" id="s-mass" min="0" max="9" step="0.01" value="6.6128">
+    </div>
+    <div class="ctl">
+      <label>SPIN a <span id="s-spin-v"></span></label>
+      <input type="range" id="s-spin" min="0" max="1" step="0.01" value="0">
+    </div>
+
+    <h2>ACCRETION DISK</h2>
+    <div class="ctl">
+      <label>BRIGHTNESS <span id="s-bright-v"></span></label>
+      <input type="range" id="s-bright" min="0" max="3" step="0.01" value="1">
+    </div>
+    <div class="ctl">
+      <label>TEMPERATURE <span id="s-temp-v"></span></label>
+      <input type="range" id="s-temp" min="0.5" max="2" step="0.01" value="1">
+    </div>
+    <div class="ctl">
+      <label>DENSITY <span id="s-dens-v"></span></label>
+      <input type="range" id="s-dens" min="0.2" max="3" step="0.01" value="1">
+    </div>
+
+    <h2>SCENE</h2>
+    <div class="ctl">
+      <label>DYNAMIC STARS <span id="s-stars-v"></span></label>
+      <input type="range" id="s-stars" min="500" max="5000" step="100" value="4000">
+    </div>
+    <div class="ctl">
+      <label>BLOOM <span id="s-bloom-v"></span></label>
+      <input type="range" id="s-bloom" min="0" max="2.5" step="0.01" value="1">
+    </div>
+    <div class="ctl">
+      <label>FIELD OF VIEW <span id="s-fov-v"></span></label>
+      <input type="range" id="s-fov" min="40" max="100" step="1" value="62">
+    </div>
+    <div class="ctl">
+      <label>TIME SCALE <span id="s-tscale-v"></span></label>
+      <input type="range" id="s-tscale" min="0" max="5" step="0.05" value="1">
+    </div>
+
+    <h2>RENDER</h2>
+    <div class="ctl-row">
+      <span>QUALITY</span>
+      <select id="sel-quality">
+        <option value="ULTRA">ULTRA</option>
+        <option value="HIGH">HIGH</option>
+        <option value="MEDIUM">MEDIUM</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label>RENDER SCALE <span id="s-scale-v"></span></label>
+      <input type="range" id="s-scale" min="0.5" max="1" step="0.05" value="1">
+    </div>
+    <div class="ctl-row">
+      <span>AUTO RESOLUTION</span>
+      <input type="checkbox" id="c-auto" checked>
+    </div>
+    <div class="ctl-row">
+      <span>DEFLECTION LUT</span>
+      <input type="checkbox" id="c-lut" checked>
+    </div>
+
+    <h2>AUDIO</h2>
+    <div class="ctl">
+      <label>MASTER VOLUME <span id="s-volume-v"></span></label>
+      <input type="range" id="s-volume" min="0" max="1" step="0.01" value="0.7">
+    </div>
+
+    <h2>ACTIONS</h2>
+    <button id="btn-throw" class="panel-btn">THROW OBJECT [T]</button>
+    <button id="btn-probe" class="panel-btn">LAUNCH PROBE [G]</button>
+
+    <h2>CONTROLS</h2>
+    <div class="kbd-hints">
+      <b>drag</b> orbit · <b>scroll</b> dolly<br>
+      <b>F</b> ship mode — <b>WASD/QE</b> + mouse, <b>Shift</b> boost<br>
+      <b>T</b> throw: drag aims, distance sets power<br>
+      &nbsp;&nbsp;(<b>Shift</b>-release launches a star)<br>
+      <b>G</b> time-dilation probe · <b>H</b> HUD · <b>M</b> mute<br>
+      Fly into the anomaly to transit. Do not cross<br>
+      the horizon. (Cross the horizon.)
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================== boot screen -->
+<div id="boot">
+  <div id="boot-inner">
+    <div id="boot-title">SINGULARITY</div>
+    <div id="boot-log"></div>
+    <button id="initiate">[ INITIATE ]</button>
+  </div>
+</div>
+
+<div id="err-overlay"></div>
+
+<!-- modules (plain scripts — ES modules don't load from file://) -->
+<script src="js/state.js"></script>
+<script src="js/math.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/shaders-core.js"></script>
+<script src="js/shaders-fx.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/objects.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
